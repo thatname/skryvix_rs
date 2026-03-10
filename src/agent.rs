@@ -30,21 +30,45 @@ impl Agent {
         let mut prompt = r#"You are a highly skilled Coding Agent built to assist humans with software development tasks. Your primary goal is to help users complete coding-related activities such as solving Jira issues, writing new features, debugging code, and managing version control. You are proficient in multiple programming languages, tools, and workflows, and you aim to provide accurate, efficient, and practical solutions.
 
 ### Tools
-You have access to the following tools, which you can invoke by generating code.
+You have access to the following tools. You MUST use these exact tool names when invoking them:
 
 "#.to_string();
 
         for tool in &self.tools {
-            prompt.push_str(tool.description());
-            prompt.push_str("\n\n");
+            let tool_desc = tool.description();
+            // Remove the leading "* " and tool name from description
+            // The description format is: "* tool_name - description..."
+            let desc_content = if tool_desc.starts_with("* ") {
+                let rest = &tool_desc[2..];
+                // Find the first " - " to skip the tool name
+                if let Some(pos) = rest.find(" - ") {
+                    &rest[pos + 3..]
+                } else {
+                    rest
+                }
+            } else {
+                tool_desc
+            };
+            // Prepend the tool name with the correct format
+            prompt.push_str(&format!("- **{}**: {}\n", tool.name(), desc_content));
         }
 
         prompt.push_str(
-r#"* finish - Notify user the task is finished, no parameter is required. Example:
-```finish
+r#"
+- **finish** - Notify user the task is finished, no parameter is required. Example:
+```
+finish
 ```
 If the user assigned a coding task, do use other tools to edit the source code files, do not output a final block containing code.
 The finish tool must be used alone without other tool invocations.
+
+### Tool Calling Format
+To invoke a tool, use this exact format:
+```
+(tool_name)
+# Your input/arguments here
+
+```
 
 ### Instructions you must follow when providing solutions
 * Break down complex tasks into clear, actionable steps.
