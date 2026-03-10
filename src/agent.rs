@@ -154,8 +154,8 @@ Now you can try again, utilize tools to complete your task!
 
         let output_stream = async_stream::stream! {
             // Set system prompt and clear history
-            chat_streamer.set_system_prompt(system_prompt).await;
             chat_streamer.clear_history().await;
+            chat_streamer.set_system_prompt(system_prompt).await;
 
             let mut prompt = user_task;
             let max_iterations = 10;

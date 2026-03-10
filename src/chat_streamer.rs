@@ -95,7 +95,6 @@ impl ChatStreamer {
 
     pub async fn set_system_prompt(&self, prompt: String) {
         let mut history = self.history.lock().await;
-        history.clear();
         history.push(ChatMessage::System { content: prompt });
     }
 
