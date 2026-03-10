@@ -9,7 +9,7 @@ use anyhow::Result;
 use std::io::{self, Write};
 use futures::StreamExt;
 use std::sync::Arc;
-use tools::{CmdTool, ReadFileTool, WriteFileTool, EditFileTool, PythonTool};
+use tools::{CmdTool, ReadFileTool, WriteFileTool, EditFileTool, PythonTool, AskTool};
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -64,6 +64,7 @@ async fn main() -> Result<()> {
         Arc::new(WriteFileTool::default()),
         Arc::new(EditFileTool::default()),
         Arc::new(PythonTool::default()),
+        Arc::new(AskTool::default()),
     ];
 
     // Create agent

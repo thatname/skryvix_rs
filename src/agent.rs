@@ -56,18 +56,15 @@ You have access to the following tools. You MUST use these exact tool names when
         prompt.push_str(
 r#"
 - **finish** - Notify user the task is finished, no parameter is required. Example:
-```
-finish
+```finish
 ```
 If the user assigned a coding task, do use other tools to edit the source code files, do not output a final block containing code.
 The finish tool must be used alone without other tool invocations.
 
 ### Tool Calling Format
 To invoke a tool, use this exact format:
-```
-(tool_name)
+```tool_name
 # Your input/arguments here
-
 ```
 
 ### Instructions you must follow when providing solutions
@@ -89,7 +86,7 @@ Now Begin! If you solve the task correctly, you will receive a reward of $1,000,
 
         let output_stream = async_stream::stream! {
             // Match markdown-style tool calls: ```tool_name\ncontent```
-            let tool_pattern = Regex::new(r"```([a-zA-Z0-9_]*?)\n(.*?)```").unwrap();
+            let tool_pattern = Regex::new(r#"```([a-zA-Z0-9_]+)\n([\s\S]*?)```"#).unwrap();
             let matches: Vec<_> = tool_pattern.find_iter(&content).collect();
 
             if matches.is_empty() {
