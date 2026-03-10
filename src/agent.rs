@@ -96,6 +96,7 @@ The correct tool calling format is
 # Inside the block, write the code or content.
 ```
 Now you can try again, utilize tools to complete your task!
+Use 'finish' tool to notify the user when task complete.
 "#.to_string();
                 return;
             }
@@ -155,9 +156,10 @@ Now you can try again, utilize tools to complete your task!
             chat_streamer.set_system_prompt(system_prompt).await;
 
             let mut prompt = user_task;
-            let max_iterations = 10;
+            let mut consecutive_failures = 0;
+            const MAX_RETRY: u32 = 5;
 
-            for _ in 0..max_iterations {
+            loop {
                 // Stream LLM response
                 let mut response_buffer = String::new();
                 let mut chat_stream = chat_streamer.chat(&prompt).await;
@@ -169,17 +171,33 @@ Now you can try again, utilize tools to complete your task!
                 // Separator between model response and tool output
                 yield "\n|||\n".to_string();
 
-                // Process tool calls
+                // Process tool calls and check for errors
                 let mut tool_output = String::new();
                 let mut tool_stream = self.process_tool_calls(&response_buffer).await;
+                let mut has_error = false;
                 while let Some(output) = tool_stream.next().await {
                     tool_output.push_str(&output);
+                    // Check if output contains an error message
+                    if output.starts_with("I can not find the tool calling pattern") || 
+                       output.contains("Error:") {
+                        has_error = true;
+                    }
                     yield output;
                 }
 
                 if tool_output.is_empty() {
                     // No tools called, conversation complete
                     break;
+                }
+
+                if has_error {
+                    consecutive_failures += 1;
+                    if consecutive_failures >= MAX_RETRY {
+                        yield format!("\n\nExiting after {} consecutive tool calling failures.\n", MAX_RETRY);
+                        break;
+                    }
+                } else {
+                    consecutive_failures = 0;
                 }
 
                 // Feed tool output back to LLM
