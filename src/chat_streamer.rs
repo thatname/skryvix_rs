@@ -1,0 +1,237 @@
+use futures::Stream;
+use futures::StreamExt;
+use reqwest::header;
+use serde::{Deserialize, Serialize};
+use std::pin::Pin;
+use tokio::sync::Mutex;
+use std::sync::Arc;
+
+/// Represents a chat message
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "role")]
+#[serde(rename_all = "lowercase")]
+enum ChatMessage {
+    System { content: String },
+    User { content: String },
+    Assistant { content: String },
+}
+
+impl From<ChatMessage> for serde_json::Value {
+    fn from(msg: ChatMessage) -> Self {
+        match msg {
+            ChatMessage::System { content } => {
+                serde_json::json!({"role": "system", "content": content})
+            }
+            ChatMessage::User { content } => {
+                serde_json::json!({"role": "user", "content": content})
+            }
+            ChatMessage::Assistant { content } => {
+                serde_json::json!({"role": "assistant", "content": content})
+            }
+        }
+    }
+}
+
+/// Chat completion request
+#[derive(Debug, Serialize)]
+struct ChatCompletionRequest {
+    model: String,
+    messages: Vec<serde_json::Value>,
+    stream: bool,
+}
+
+/// SSE chunk from the API
+#[derive(Debug, Deserialize)]
+struct ChatCompletionChunk {
+    choices: Vec<Choice>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Choice {
+    delta: Delta,
+}
+
+#[derive(Debug, Deserialize)]
+struct Delta {
+    #[serde(default)]
+    content: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct ChatStreamer {
+    client: Arc<reqwest::Client>,
+    base_url: String,
+    model: String,
+    history: Arc<Mutex<Vec<ChatMessage>>>,
+}
+
+impl ChatStreamer {
+    pub async fn new(base_url: String, api_key: String, model: String) -> anyhow::Result<Self> {
+        let mut headers = header::HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            header::HeaderValue::from_str(&format!("Bearer {}", api_key))?,
+        );
+        headers.insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("application/json"),
+        );
+
+        let client = reqwest::Client::builder()
+            .default_headers(headers)
+            .build()?;
+
+        Ok(Self {
+            client: Arc::new(client),
+            base_url,
+            model,
+            history: Arc::new(Mutex::new(Vec::new())),
+        })
+    }
+
+    pub async fn clear_history(&self) {
+        self.history.lock().await.clear();
+    }
+
+    pub async fn set_system_prompt(&self, prompt: String) {
+        let mut history = self.history.lock().await;
+        history.clear();
+        history.push(ChatMessage::System { content: prompt });
+    }
+
+    pub async fn chat(&self, message: &str) -> Pin<Box<dyn Stream<Item = String> + Send>> {
+        let message = message.to_string();
+        let model = self.model.clone();
+        let client = self.client.clone();
+        let base_url = self.base_url.clone();
+        let history = self.history.clone();
+
+        let output_stream = async_stream::stream! {
+            // Split message by "|||" delimiter
+            let parts: Vec<&str> = message.split("\n|||\n").collect();
+            let mut is_user = true;
+
+            for part in parts {
+                if part.trim().is_empty() {
+                    continue;
+                }
+
+                let mut history_guard = history.lock().await;
+                if is_user {
+                    history_guard.push(ChatMessage::User {
+                        content: part.to_string(),
+                    });
+                } else {
+                    history_guard.push(ChatMessage::Assistant {
+                        content: part.to_string(),
+                    });
+                }
+                is_user = !is_user;
+                drop(history_guard);
+            }
+
+            // Build request
+            let history_items = history.lock().await.clone();
+            let messages: Vec<serde_json::Value> = history_items
+                .into_iter()
+                .map(|msg| msg.into())
+                .collect();
+
+            let request = ChatCompletionRequest {
+                model: model.clone(),
+                messages,
+                stream: true,
+            };
+
+            // Construct the API endpoint URL
+            let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+
+            // Make the streaming request
+            let response = match client
+                .post(&url)
+                .json(&request)
+                .send()
+                .await
+            {
+                Ok(resp) => resp,
+                Err(e) => {
+                    yield format!("\nError making request: {:?}\n", e);
+                    return;
+                }
+            };
+
+            if !response.status().is_success() {
+                let status = response.status();
+                let error_text = match response.text().await {
+                    Ok(text) => text,
+                    Err(_) => format!("HTTP {:?}", status),
+                };
+                yield format!("\nAPI Error ({:?}): {:?}\n", status, error_text);
+                return;
+            }
+
+            // Process the SSE stream
+            let mut byte_stream = response.bytes_stream();
+            let mut buffer = String::new();
+            let mut full_response = String::new();
+
+            while let Some(result) = byte_stream.next().await {
+                match result {
+                    Ok(chunk) => {
+                        // Add chunk to buffer
+                        match std::str::from_utf8(&chunk) {
+                            Ok(text) => buffer.push_str(text),
+                            Err(_) => continue, // Skip invalid UTF-8
+                        }
+
+                        // Process complete SSE lines
+                        while let Some(newline_pos) = buffer.find('\n') {
+                            let line = buffer.drain(..newline_pos + 1).collect::<String>();
+                            let line = line.trim();
+
+                            // Skip empty lines and comments
+                            if line.is_empty() || line.starts_with(':') {
+                                continue;
+                            }
+
+                            // Parse "data: " prefix
+                            if let Some(data_start) = line.strip_prefix("data: ") {
+                                let data = data_start.trim();
+
+                                // Check for [DONE] marker
+                                if data == "[DONE]" {
+                                    continue;
+                                }
+
+                                // Parse JSON
+                                if let Ok(chunk_data) = serde_json::from_str::<ChatCompletionChunk>(data) {
+                                    // Extract content from choices
+                                    for choice in &chunk_data.choices {
+                                        if let Some(content) = &choice.delta.content {
+                                            full_response.push_str(content);
+                                            yield content.to_string();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        yield format!("\nError reading stream: {:?}\n", e);
+                        return;
+                    }
+                }
+            }
+
+            // Add assistant response to history
+            if !full_response.is_empty() {
+                let mut history_guard = history.lock().await;
+                history_guard.push(ChatMessage::Assistant {
+                    content: full_response,
+                });
+            }
+        };
+
+        Box::pin(output_stream)
+    }
+}

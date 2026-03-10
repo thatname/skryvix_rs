@@ -1,0 +1,16 @@
+# Skryvix RS Configuration Example
+# Copy this file to config.toml and fill in your values
+
+# Base URL for the OpenAI-compatible API
+# Examples:
+# - OpenAI: https://api.openai.com/v1
+# - Local LLM (Ollama): http://localhost:11434/v1
+# - OpenRouter: https://openrouter.ai/api/v1
+base_url = "http://127.0.0.1:7128/v1"
+
+# API key for authentication
+api_key = "sk-your-api-key-here"
+
+# Model name to use
+# Examples: gpt-4, gpt-3.5-turbo, llama2, etc.
+model = "default"
