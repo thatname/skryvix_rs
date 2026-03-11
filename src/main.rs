@@ -3,6 +3,7 @@ mod chat_streamer;
 mod config;
 mod tool;
 mod tools;
+mod subprocess_manager;
 
 use clap::Parser;
 use anyhow::Result;
