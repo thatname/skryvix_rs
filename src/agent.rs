@@ -115,12 +115,12 @@ Use 'finish' tool to notify the user when task complete.
                     let tool_name = inner.get(1).map(|m| m.as_str()).unwrap_or("");
                     let args = inner.get(2).map(|m| m.as_str()).unwrap_or("");
 
+                    yield format!("You invoked tool '{}'. The result is:\n", tool_name);
+                    
                     if tool_name == "finish" {
                         yield "Error: 'finish' tool must be used alone without other tool calls.\n       You can check if the task is really finished, then invoke the finish tool again.\n".to_string();
                         continue;
                     }
-
-                    yield format!("You invoked tool '{}'. The result is:\n", tool_name);
 
                     if let Some(tool) = tool_map.get(tool_name) {
                         let mut tool_stream = tool.call(args).await;
