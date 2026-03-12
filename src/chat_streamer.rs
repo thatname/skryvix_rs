@@ -9,11 +9,19 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum MessageContent {
-    Text { text: String },
+    Text {
+        #[serde(default = "default_text_type")]
+        type_: String,
+        text: String,
+    },
     Image {
         type_: String,
         source: ImageSource,
     },
+}
+
+fn default_text_type() -> String {
+    "text".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,15 +44,28 @@ enum ChatMessage {
 
 impl From<ChatMessage> for serde_json::Value {
     fn from(msg: ChatMessage) -> Self {
+        fn transform_content(content_vec: Vec<MessageContent>) -> Vec<serde_json::Value> {
+            content_vec.into_iter().map(|content| {
+                match content {
+                    MessageContent::Text { type_, text } => {
+                        serde_json::json!({ "type": type_, "text": text })
+                    }
+                    MessageContent::Image { type_, source } => {
+                        serde_json::json!({ "type": type_, "source": source })
+                    }
+                }
+            }).collect()
+        }
+        
         match msg {
             ChatMessage::System { content } => {
-                serde_json::json!({"role": "system", "content": content})
+                serde_json::json!({"role": "system", "content": transform_content(content)})
             }
             ChatMessage::User { content } => {
-                serde_json::json!({"role": "user", "content": content})
+                serde_json::json!({"role": "user", "content": transform_content(content)})
             }
             ChatMessage::Assistant { content } => {
-                serde_json::json!({"role": "assistant", "content": content})
+                serde_json::json!({"role": "assistant", "content": transform_content(content)})
             }
         }
     }
@@ -53,6 +74,7 @@ impl From<ChatMessage> for serde_json::Value {
 impl ChatMessage {
     pub fn from_text(role: &str, text: &str) -> Self {
         let content = vec![MessageContent::Text {
+            type_: "text".to_string(),
             text: text.to_string(),
         }];
         match role {
@@ -83,6 +105,7 @@ impl ChatMessage {
     pub fn from_mixed(role: &str, text: &str, base64_image: &str, media_type: &str) -> Self {
         let content = vec![
             MessageContent::Text {
+                type_: "text".to_string(),
                 text: text.to_string(),
             },
             MessageContent::Image {
@@ -166,7 +189,10 @@ impl ChatStreamer {
 
     pub async fn set_system_prompt(&self, prompt: String) {
         let mut history = self.history.lock().await;
-        let content = vec![MessageContent::Text { text: prompt }];
+        let content = vec![MessageContent::Text {
+            type_: "text".to_string(),
+            text: prompt,
+        }];
         history.push(ChatMessage::System { content });
     }
 
@@ -292,7 +318,10 @@ impl ChatStreamer {
             // Add assistant response to history
             if !full_response.is_empty() {
                 let mut history_guard = history.lock().await;
-                let content = vec![MessageContent::Text { text: full_response }];
+                let content = vec![MessageContent::Text {
+                    type_: "text".to_string(),
+                    text: full_response,
+                }];
                 history_guard.push(ChatMessage::Assistant { content });
             }
         };
@@ -318,7 +347,10 @@ impl ChatStreamer {
                 }
 
                 let mut history_guard = history.lock().await;
-                let content = vec![MessageContent::Text { text: part.to_string() }];
+                let content = vec![MessageContent::Text {
+                    type_: "text".to_string(),
+                    text: part.to_string(),
+                }];
                 if is_user {
                     history_guard.push(ChatMessage::User { content });
                 } else {
@@ -424,7 +456,10 @@ impl ChatStreamer {
             // Add assistant response to history
             if !full_response.is_empty() {
                 let mut history_guard = history.lock().await;
-                let content = vec![MessageContent::Text { text: full_response }];
+                let content = vec![MessageContent::Text {
+                    type_: "text".to_string(),
+                    text: full_response,
+                }];
                 history_guard.push(ChatMessage::Assistant { content });
             }
         };

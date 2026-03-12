@@ -11,6 +11,8 @@ use std::io::{self, Write};
 use futures::StreamExt;
 use std::sync::Arc;
 use tools::{CmdTool, ReadFileTool, WriteFileTool, EditFileTool, PythonTool, AskTool};
+use tools::{SpawnTool, StdinTool, StdoutTool, UiOutputTool, UiInputTool, KillTool};
+use subprocess_manager::SubprocessManager;
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -58,6 +60,9 @@ async fn main() -> Result<()> {
     // Create chat streamer
     let chat_streamer = chat_streamer::ChatStreamer::new(base_url, api_key, model).await?;
 
+    // Create subprocess manager
+    let subprocess_manager = Arc::new(SubprocessManager::new());
+
     // Create tools (hard-coded)
     let tools: Vec<Arc<dyn tool::Tool>> = vec![
         Arc::new(CmdTool::default()),
@@ -66,6 +71,12 @@ async fn main() -> Result<()> {
         Arc::new(EditFileTool::default()),
         Arc::new(PythonTool::default()),
         Arc::new(AskTool::default()),
+        Arc::new(SpawnTool::new(subprocess_manager.clone())),
+        Arc::new(StdinTool::new(subprocess_manager.clone())),
+        Arc::new(StdoutTool::new(subprocess_manager.clone())),
+        Arc::new(UiOutputTool::default()),
+        Arc::new(UiInputTool::default()),
+        Arc::new(KillTool::new(subprocess_manager.clone())),
     ];
 
     // Create agent
